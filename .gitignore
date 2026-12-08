@@ -1,0 +1,6 @@
+# Public repo: README only. APKs go in GitHub Releases; keys never leave the owner's machine.
+*.apk
+*.jks
+*.keystore
+*.lineage
+*.properties
