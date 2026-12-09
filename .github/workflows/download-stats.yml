@@ -10,20 +10,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Record download counts (only on change)
+      - name: Record download counts (monthly file, only on change)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p stats
-          f=stats/downloads.csv
-          [ -f "$f" ] || echo "timestamp_utc,tag,asset,downloads" > "$f"
           ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          f="stats/downloads-$(date -u +%Y-%m).csv"
+          [ -f "$f" ] || echo "timestamp_utc,tag,asset,downloads" > "$f"
 
-          # Current counts: tag,asset,downloads
           gh api "repos/${{ github.repository }}/releases?per_page=100" \
             --jq '.[] | .tag_name as $t | .assets[] | [$t, .name, .download_count] | @csv' > current.csv
 
-          # Append only rows whose count differs from the last recorded value
           awk -F, -v ts="$ts" '
             NR==FNR { gsub(/"/, ""); last[$2 "," $3] = $4; next }
             {
@@ -38,12 +36,12 @@ jobs:
           rm -f current.csv new_rows.csv
       - name: Commit
         run: |
-          if git diff --quiet -- stats/downloads.csv; then
+          if [ -z "$(git status --porcelain stats)" ]; then
             echo "No change in download counts."
             exit 0
           fi
           git config user.name "download-stats-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add stats/downloads.csv
+          git add stats
           git commit -m "stats: download count changed"
           git push
