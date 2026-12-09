@@ -1,0 +1,34 @@
+name: Download stats
+
+on:
+  schedule:
+    - cron: "0 * * * *"   # mỗi giờ
+  workflow_dispatch:        # cho phép chạy tay
+
+permissions:
+  contents: write
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Record download counts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p stats
+          f=stats/downloads.csv
+          [ -f "$f" ] || echo "timestamp_utc,tag,asset,downloads" > "$f"
+          ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          gh api "repos/${{ github.repository }}/releases?per_page=100" \
+            --jq ".[] | .tag_name as \$t | .assets[] | [\"$ts\", \$t, .name, .download_count] | @csv" >> "$f"
+
+      - name: Commit
+        run: |
+          git config user.name "download-stats-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add stats/downloads.csv
+          git commit -m "stats: download snapshot" || exit 0
+          git push
