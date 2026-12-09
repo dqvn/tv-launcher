@@ -1,20 +1,16 @@
 name: Download stats
-
 on:
   schedule:
-    - cron: "0 * * * *"   # mỗi giờ
-  workflow_dispatch:        # cho phép chạy tay
-
+    - cron: "0 * * * *"
+  workflow_dispatch:
 permissions:
   contents: write
-
 jobs:
   snapshot:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Record download counts
+      - name: Record download counts (only on change)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -22,13 +18,32 @@ jobs:
           f=stats/downloads.csv
           [ -f "$f" ] || echo "timestamp_utc,tag,asset,downloads" > "$f"
           ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          gh api "repos/${{ github.repository }}/releases?per_page=100" \
-            --jq ".[] | .tag_name as \$t | .assets[] | [\"$ts\", \$t, .name, .download_count] | @csv" >> "$f"
 
+          # Current counts: tag,asset,downloads
+          gh api "repos/${{ github.repository }}/releases?per_page=100" \
+            --jq '.[] | .tag_name as $t | .assets[] | [$t, .name, .download_count] | @csv' > current.csv
+
+          # Append only rows whose count differs from the last recorded value
+          awk -F, -v ts="$ts" '
+            NR==FNR { gsub(/"/, ""); last[$2 "," $3] = $4; next }
+            {
+              gsub(/"/, "")
+              key = $1 "," $2
+              if (!(key in last) || last[key] != $3)
+                printf "%s,%s,%s,%s\n", ts, $1, $2, $3
+            }
+          ' "$f" current.csv > new_rows.csv
+
+          cat new_rows.csv >> "$f"
+          rm -f current.csv new_rows.csv
       - name: Commit
         run: |
+          if git diff --quiet -- stats/downloads.csv; then
+            echo "No change in download counts."
+            exit 0
+          fi
           git config user.name "download-stats-bot"
           git config user.email "actions@users.noreply.github.com"
           git add stats/downloads.csv
-          git commit -m "stats: download snapshot" || exit 0
+          git commit -m "stats: download count changed"
           git push
