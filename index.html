@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NhacNAS Download Telemetry Dashboard (Auto Month Fallback)</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #162032;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: #334155;
+      --accent: #38bdf8;
+      --apk: #22c55e;
+      --json: #f59e0b;
+      --danger: #f87171;
+      --ok: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    .container {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.35rem;
+      font-weight: 700;
+    }
+    .subtitle {
+      color: var(--muted);
+      font-size: 0.88rem;
+      margin-top: 2px;
+    }
+    .source-bar {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 16px;
+    }
+    .source-box label {
+      display: block;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+      font-weight: 600;
+    }
+    textarea, select, input[type="file"], input[type="text"], button {
+      font-family: inherit;
+      font-size: 0.88rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+    }
+    input[type="text"], select, input[type="file"] {
+      padding: 7px 10px;
+      width: 100%;
+    }
+    textarea {
+      width: 100%;
+      min-height: 70px;
+      padding: 8px 10px;
+      resize: vertical;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.8rem;
+    }
+    button {
+      padding: 7px 12px;
+      cursor: pointer;
+      font-weight: 600;
+      transition: background 0.15s ease;
+    }
+    button:hover { background: #26354d; }
+    button.primary {
+      background: #0284c7;
+      border-color: #0284c7;
+      color: #fff;
+    }
+    button.primary:hover { background: #0369a1; }
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-top: 8px;
+    }
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.84rem;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .kpi .title {
+      font-size: 0.78rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .kpi .val {
+      font-size: 1.45rem;
+      font-weight: 700;
+      margin-top: 4px;
+    }
+    .kpi .sub {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .card h2 {
+      margin: 0 0 10px 0;
+      font-size: 1rem;
+      font-weight: 600;
+    }
+    .chart-wrap {
+      position: relative;
+      height: 300px;
+      width: 100%;
+    }
+    .table-wrap {
+      overflow-x: auto;
+      max-height: 420px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.84rem;
+    }
+    th, td {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      white-space: nowrap;
+    }
+    th {
+      position: sticky;
+      top: 0;
+      background: var(--panel-2);
+      color: var(--muted);
+      font-weight: 600;
+      z-index: 1;
+    }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tr.peak-row { background: rgba(56, 189, 248, 0.12); }
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--accent);
+    }
+    .ok-text { color: var(--ok); font-size: 0.82rem; margin-top: 6px; }
+    .error { color: var(--danger); font-size: 0.82rem; margin-top: 6px; }
+    @media (max-width: 560px) {
+      .charts-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>NhacNAS Download Telemetry Dashboard</h1>
+        <div class="subtitle" id="datasetInfo">Đang tải dữ liệu...</div>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button id="scanCurrentMonthBtn" type="button">Quét từ tháng hiện tại</button>
+        <button id="fetchNowBtn" type="button" class="primary">Tải lại từ GitHub</button>
+      </div>
+    </header>
+
+    <section class="source-bar">
+      <div class="source-box">
+        <label for="rawUrlInput">1. URL Raw CSV trên GitHub (tự quy đổi nếu dán link /blob/)</label>
+        <input type="text" id="rawUrlInput" value="https://raw.githubusercontent.com/dqvn/tv-launcher/main/stats/downloads-2026-12.csv" />
+        <div class="controls-row">
+          <div style="flex:1; min-width:130px;">
+            <label for="monthInput">Tháng bắt đầu quét (YYYY-MM)</label>
+            <input type="text" id="monthInput" placeholder="2027-01" />
+          </div>
+          <div style="flex:1; min-width:130px;">
+            <label for="tagFilter">Lọc theo Tag</label>
+            <select id="tagFilter"></select>
+          </div>
+          <div style="flex:1; min-width:130px;">
+            <label for="tzSelect">Múi giờ</label>
+            <select id="tzSelect">
+              <option value="Asia/Ho_Chi_Minh" selected>Giờ VN (UTC+7)</option>
+              <option value="UTC">UTC (Z)</option>
+            </select>
+          </div>
+        </div>
+        <div class="controls-row">
+          <label class="checkbox-label">
+            <input type="checkbox" id="autoFallbackMonth" checked />
+            Không có file tháng này → tự quét tháng cũ hơn
+          </label>
+          <label class="checkbox-label">
+            <input type="checkbox" id="autoRefreshCheck" checked />
+            Tự tải lại mỗi 5 phút
+          </label>
+          <label class="checkbox-label">
+            <input type="checkbox" id="excludeFirstSnap" />
+            Tách riêng mốc đầu tiên
+          </label>
+        </div>
+        <div id="statusMsg" class="ok-text"></div>
+        <div id="errorMsg" class="error"></div>
+      </div>
+
+      <div class="source-box">
+        <label for="fileInput">2. Hoặc chọn file CSV từ máy / dán nội dung CSV dự phòng</label>
+        <input type="file" id="fileInput" accept=".csv,text/csv" />
+        <div class="controls-row">
+          <textarea id="csvPaste"></textarea>
+        </div>
+        <div class="controls-row">
+          <button type="button" id="applyPasteBtn">Áp dụng CSV dán</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="kpis" id="kpiGrid"></section>
+
+    <section class="charts-grid">
+      <div class="card">
+        <h2>Tăng trưởng cộng dồn qua từng mốc (Carry-forward)</h2>
+        <div class="chart-wrap"><canvas id="cumChart"></canvas></div>
+      </div>
+      <div class="card">
+        <h2>Mức tăng ròng (Delta) theo từng chặng</h2>
+        <div class="chart-wrap"><canvas id="deltaChart"></canvas></div>
+      </div>
+      <div class="card">
+        <h2>Tốc độ tải theo giờ (Lượt / Giờ) giữa các mốc</h2>
+        <div class="chart-wrap"><canvas id="rateChart"></canvas></div>
+      </div>
+      <div class="card">
+        <h2>Tổng cộng dồn mới nhất theo Tag</h2>
+        <div class="chart-wrap"><canvas id="tagChart"></canvas></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Bảng chi tiết từng chặng & mức tăng (Delta)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Mốc thời gian</th>
+              <th class="num">Khoảng cách (h)</th>
+              <th class="num">APK cộng dồn</th>
+              <th class="num">JSON cộng dồn</th>
+              <th class="num">Tổng cộng dồn</th>
+              <th class="num">Delta APK</th>
+              <th class="num">Delta JSON</th>
+              <th class="num">Delta Tổng</th>
+              <th class="num">Tốc độ (lượt/h)</th>
+              <th>Tag biến động</th>
+            </tr>
+          </thead>
+          <tbody id="intervalTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const FALLBACK_CSV = `timestamp_utc,tag,asset,downloads
+2026-12-09T14:56:53Z,v1.19,NhacNAS.apk,163
+2026-12-09T14:56:53Z,v1.19,update.json,135
+2026-12-09T14:56:53Z,v1.18,NhacNAS.apk,3
+2026-12-09T14:56:53Z,v1.18,update.json,4
+2026-12-09T14:56:53Z,v1.16,NhacNAS.apk,6
+2026-12-09T14:56:53Z,v1.16,update.json,4
+2026-12-09T14:56:53Z,v1.15,NhacNAS.apk,2
+2026-12-09T14:56:53Z,v1.15,update.json,2
+2026-12-09T20:45:33Z,v1.20,NhacNAS.apk,4
+2026-12-09T20:45:33Z,v1.20,update.json,5
+2026-12-09T20:45:33Z,v1.19,NhacNAS.apk,186
+2026-12-09T20:45:33Z,v1.19,update.json,154
+2026-12-09T20:45:33Z,v1.18,NhacNAS.apk,4
+2026-12-10T03:53:58Z,v1.20,NhacNAS.apk,71
+2026-12-10T03:53:58Z,v1.20,update.json,43
+2026-12-10T04:15:29Z,v1.20,NhacNAS.apk,73
+2026-12-10T04:15:29Z,v1.20,update.json,44
+2026-12-10T05:21:03Z,v1.20,NhacNAS.apk,78
+2026-12-10T05:21:03Z,v1.20,update.json,48
+2026-12-10T08:03:59Z,v1.20,NhacNAS.apk,93
+2026-12-10T08:03:59Z,v1.20,update.json,68
+2026-12-10T21:29:54Z,v1.20,NhacNAS.apk,119
+2026-12-10T21:29:54Z,v1.20,update.json,114
+2026-12-11T11:13:26Z,v1.20,NhacNAS.apk,156
+2026-12-11T11:13:26Z,v1.20,update.json,150
+2026-12-12T04:38:04Z,v1.20,NhacNAS.apk,203
+2026-12-12T04:38:04Z,v1.20,update.json,196
+2026-12-12T20:15:09Z,v1.22,NhacNAS.apk,4
+2026-12-12T20:15:09Z,v1.22,update.json,10
+2026-12-12T20:15:09Z,v1.21,NhacNAS.apk,12
+2026-12-12T20:15:09Z,v1.21,update.json,20
+2026-12-12T20:15:09Z,v1.20,NhacNAS.apk,221
+2026-12-12T20:15:09Z,v1.20,update.json,230
+2026-12-13T08:55:33Z,v1.22,NhacNAS.apk,32
+2026-12-13T08:55:33Z,v1.22,update.json,43
+2026-12-14T00:17:01Z,v1.23,NhacNAS.apk,22
+2026-12-14T00:17:01Z,v1.23,update.json,21
+2026-12-14T00:17:01Z,v1.22,NhacNAS.apk,53
+2026-12-14T00:17:01Z,v1.22,update.json,64
+2026-12-14T14:58:19Z,v1.23,NhacNAS.apk,58
+2026-12-14T14:58:19Z,v1.23,update.json,47
+2026-12-15T07:50:38Z,v1.23,NhacNAS.apk,70
+2026-12-15T07:50:38Z,v1.23,update.json,67`;
+
+    const state = {
+      rows: [],
+      sourceName: "downloads-2026-12.csv",
+      selectedTag: "ALL",
+      tz: "Asia/Ho_Chi_Minh",
+      excludeFirstSnap: false
+    };
+
+    const charts = {};
+
+    function getCurrentYearMonth(tz = "Asia/Ho_Chi_Minh") {
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: tz,
+        year: "numeric",
+        month: "2-digit"
+      }).formatToParts(new Date());
+      const y = parts.find(p => p.type === "year")?.value || "2026";
+      const m = parts.find(p => p.type === "month")?.value || "12";
+      return `${y}-${m}`;
+    }
+
+    function shiftYearMonth(ym, deltaMonths) {
+      const [yStr, mStr] = ym.split("-");
+      const y = Number(yStr);
+      const m = Number(mStr);
+      const totalMonths = (y * 12 + (m - 1)) + deltaMonths;
+      const newY = Math.floor(totalMonths / 12);
+      const newM = ((totalMonths % 12) + 12) % 12 + 1;
+      return `${String(newY).padStart(4, "0")}-${String(newM).padStart(2, "0")}`;
+    }
+
+    function toRawGithubUrl(urlStr) {
+      const trimmed = (urlStr || "").trim();
+      const m = trimmed.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/([^/]+)\/(.+)$/);
+      if (m) {
+        return `https://raw.githubusercontent.com/${m[1]}/${m[2]}/${m[3]}/${m[4]}`;
+      }
+      return trimmed;
+    }
+
+    function applyMonthToRawUrl(rawUrl, ym) {
+      if (!/^\d{4}-\d{2}$/.test(ym)) return rawUrl;
+      if (/downloads-\d{4}-\d{2}\.csv/.test(rawUrl)) {
+        return rawUrl.replace(/downloads-\d{4}-\d{2}\.csv/, `downloads-${ym}.csv`);
+      }
+      return rawUrl;
+    }
+
+    function parseCsv(text) {
+      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      if (lines.length < 2) throw new Error("CSV trống hoặc không có dòng dữ liệu.");
+      const header = lines[0].split(",").map(h => h.trim());
+      const idxTs = header.indexOf("timestamp_utc");
+      const idxTag = header.indexOf("tag");
+      const idxAsset = header.indexOf("asset");
+      const idxDl = header.indexOf("downloads");
+      if ([idxTs, idxTag, idxAsset, idxDl].includes(-1)) {
+        throw new Error("Thiếu cột bắt buộc: timestamp_utc,tag,asset,downloads");
+      }
+      const parsed = [];
+      for (let i = 1; i < lines.length; i++) {
+        const parts = lines[i].split(",").map(p => p.trim());
+        const ms = Date.parse(parts[idxTs]);
+        const dl = Number(parts[idxDl]);
+        if (!parts[idxTs] || Number.isNaN(ms) || !parts[idxTag] || !parts[idxAsset] || Number.isNaN(dl)) {
+          throw new Error(`Dòng ${i + 1} không hợp lệ: ${lines[i]}`);
+        }
+        parsed.push({ timestamp_utc: parts[idxTs], ms, tag: parts[idxTag], asset: parts[idxAsset], downloads: dl });
+      }
+      return parsed.sort((a, b) => a.ms - b.ms || a.tag.localeCompare(b.tag) || a.asset.localeCompare(b.asset));
+    }
+
+    function formatTime(ms, tz) {
+      const d = new Date(ms);
+      if (tz === "UTC") return d.toISOString().replace("T", " ").replace(".000Z", " UTC");
+      const fmt = new Intl.DateTimeFormat("vi-VN", {
+        timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
+      });
+      return `${fmt.format(d)} (UTC+7)`;
+    }
+
+    function formatShortLabel(ms, tz) {
+      const d = new Date(ms);
+      if (tz === "UTC") return `${d.toISOString().slice(5, 10)} ${d.toISOString().slice(11, 16)}Z`;
+      const fmt = new Intl.DateTimeFormat("en-GB", {
+        timeZone: tz, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false
+      });
+      return fmt.format(d).replace(",", "");
+    }
+
+    function populateTagDropdown(rows) {
+      const tags = Array.from(new Set(rows.map(r => r.tag)));
+      const sel = document.getElementById("tagFilter");
+      const prev = state.selectedTag;
+      sel.innerHTML = `<option value="ALL">Tất cả Tag (${tags.length})</option>` +
+        tags.map(t => `<option value="${t}">${t}</option>`).join("");
+      state.selectedTag = tags.includes(prev) ? prev : "ALL";
+      sel.value = state.selectedTag;
+    }
+
+    function computeAnalytics() {
+      const filtered = state.selectedTag === "ALL" ? state.rows : state.rows.filter(r => r.tag === state.selectedTag);
+      const timestamps = Array.from(new Set(filtered.map(r => r.ms))).sort((a, b) => a - b);
+      const pairs = Array.from(new Set(filtered.map(r => `${r.tag}|||${r.asset}`))).map(k => {
+        const [tag, asset] = k.split("|||");
+        return { tag, asset };
+      });
+      const obsMap = new Map(filtered.map(r => [`${r.tag}|||${r.asset}|||${r.ms}`, r.downloads]));
+      const lastValByPair = new Map();
+      const intervals = [];
+
+      timestamps.forEach((ms, idx) => {
+        let cumApk = 0, cumJson = 0, deltaApk = 0, deltaJson = 0;
+        const activeTags = new Set();
+
+        for (const { tag, asset } of pairs) {
+          const keyPair = `${tag}|||${asset}`;
+          const obsVal = obsMap.get(`${keyPair}|||${ms}`);
+          const hasPrev = lastValByPair.has(keyPair);
+          const prevVal = hasPrev ? lastValByPair.get(keyPair) : 0;
+
+          if (obsVal !== undefined) {
+            const inc = hasPrev ? (obsVal - prevVal) : obsVal;
+            if (inc > 0) {
+              if (asset === "NhacNAS.apk") deltaApk += inc;
+              else if (asset === "update.json") deltaJson += inc;
+              activeTags.add(tag);
+            }
+            lastValByPair.set(keyPair, obsVal);
+          }
+
+          const cur = lastValByPair.get(keyPair) || 0;
+          if (asset === "NhacNAS.apk") cumApk += cur;
+          else if (asset === "update.json") cumJson += cur;
+        }
+
+        const dtHours = idx === 0 ? null : (ms - timestamps[idx - 1]) / 3600000;
+        const deltaTotal = deltaApk + deltaJson;
+        const ratePerHour = (dtHours && dtHours > 0) ? (deltaTotal / dtHours) : null;
+
+        intervals.push({
+          idx: idx + 1, ms, isFirst: idx === 0, dtHours,
+          cumApk, cumJson, cumTotal: cumApk + cumJson,
+          deltaApk, deltaJson, deltaTotal, ratePerHour,
+          activeTags: Array.from(activeTags)
+        });
+      });
+
+      const latestByTag = new Map();
+      for (const { tag, asset } of pairs) {
+        const val = lastValByPair.get(`${tag}|||${asset}`) || 0;
+        if (!latestByTag.has(tag)) latestByTag.set(tag, { tag, apk: 0, json: 0, total: 0 });
+        const item = latestByTag.get(tag);
+        if (asset === "NhacNAS.apk") item.apk += val;
+        else if (asset === "update.json") item.json += val;
+        item.total = item.apk + item.json;
+      }
+
+      const analyzable = state.excludeFirstSnap ? intervals.filter(it => !it.isFirst) : intervals;
+      const sumDeltaTotal = analyzable.reduce((a, b) => a + b.deltaTotal, 0);
+      const sumDeltaApk = analyzable.reduce((a, b) => a + b.deltaApk, 0);
+      const sumDeltaJson = analyzable.reduce((a, b) => a + b.deltaJson, 0);
+
+      let peakDeltaInterval = null, peakRateInterval = null;
+      for (const it of analyzable) {
+        if (!peakDeltaInterval || it.deltaTotal > peakDeltaInterval.deltaTotal) peakDeltaInterval = it;
+        if (it.ratePerHour !== null && (!peakRateInterval || it.ratePerHour > peakRateInterval.ratePerHour)) peakRateInterval = it;
+      }
+
+      const lastSnap = intervals[intervals.length - 1] || { cumTotal: 0, cumApk: 0, cumJson: 0 };
+      const spanHours = timestamps.length > 1 ? (timestamps[timestamps.length - 1] - timestamps[0]) / 3600000 : 0;
+      const avgRateAll = spanHours > 0 ? (sumDeltaTotal / spanHours) : 0;
+
+      return {
+        filtered, timestamps, intervals, latestByTag: Array.from(latestByTag.values()),
+        lastSnap, sumDeltaTotal, sumDeltaApk, sumDeltaJson, peakDeltaInterval, peakRateInterval, spanHours, avgRateAll
+      };
+    }
+
+    function renderKpis(data) {
+      const modeLabel = state.excludeFirstSnap ? "(đã tách mốc đầu)" : "(tính cả mốc đầu)";
+      document.getElementById("kpiGrid").innerHTML = `
+        <div class="kpi">
+          <div class="title">Tổng cộng dồn mới nhất</div>
+          <div class="val">${data.lastSnap.cumTotal.toLocaleString("vi-VN")}</div>
+          <div class="sub">APK: ${data.lastSnap.cumApk.toLocaleString("vi-VN")} · JSON: ${data.lastSnap.cumJson.toLocaleString("vi-VN")}</div>
+        </div>
+        <div class="kpi">
+          <div class="title">Mức tăng ròng ${modeLabel}</div>
+          <div class="val">+${data.sumDeltaTotal.toLocaleString("vi-VN")}</div>
+          <div class="sub">APK: +${data.sumDeltaApk.toLocaleString("vi-VN")} · JSON: +${data.sumDeltaJson.toLocaleString("vi-VN")}</div>
+        </div>
+        <div class="kpi">
+          <div class="title">Chặng tăng nhiều nhất</div>
+          <div class="val">${data.peakDeltaInterval ? `+${data.peakDeltaInterval.deltaTotal.toLocaleString("vi-VN")}` : "0"}</div>
+          <div class="sub">${data.peakDeltaInterval ? `Lúc ${formatShortLabel(data.peakDeltaInterval.ms, state.tz)}` : "—"}</div>
+        </div>
+        <div class="kpi">
+          <div class="title">Tốc độ đỉnh / chặng</div>
+          <div class="val">${data.peakRateInterval ? `${data.peakRateInterval.ratePerHour.toFixed(2)}/h` : "—"}</div>
+          <div class="sub">${data.peakRateInterval ? `Chặng ${formatShortLabel(data.peakRateInterval.ms, state.tz)}` : "—"}</div>
+        </div>
+        <div class="kpi">
+          <div class="title">Tốc độ trung bình</div>
+          <div class="val">${data.avgRateAll.toFixed(2)}/h</div>
+          <div class="sub">Qua ${data.spanHours.toFixed(1)} giờ · ${data.timestamps.length} mốc</div>
+        </div>
+      `;
+    }
+
+    function upsertChart(key, canvasId, config) {
+      if (charts[key]) charts[key].destroy();
+      charts[key] = new Chart(document.getElementById(canvasId).getContext("2d"), config);
+    }
+
+    function renderCharts(data) {
+      const labels = data.intervals.map(it => formatShortLabel(it.ms, state.tz));
+      upsertChart("cum", "cumChart", {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            { label: "Tổng cộng dồn", data: data.intervals.map(it => it.cumTotal), borderColor: "#38bdf8", tension: 0.25 },
+            { label: "NhacNAS.apk", data: data.intervals.map(it => it.cumApk), borderColor: "#22c55e", tension: 0.25 },
+            { label: "update.json", data: data.intervals.map(it => it.cumJson), borderColor: "#f59e0b", tension: 0.25 }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: "#e2e8f0" } } }, scales: { x: { ticks: { color: "#94a3b8", maxRotation: 45 }, grid: { color: "#1e293b" } }, y: { ticks: { color: "#94a3b8" }, grid: { color: "#334155" } } } }
+      });
+
+      upsertChart("delta", "deltaChart", {
+        type: "bar",
+        data: {
+          labels,
+          datasets: [
+            { label: "Delta APK", data: data.intervals.map(it => (state.excludeFirstSnap && it.isFirst) ? 0 : it.deltaApk), backgroundColor: "#22c55e" },
+            { label: "Delta update.json", data: data.intervals.map(it => (state.excludeFirstSnap && it.isFirst) ? 0 : it.deltaJson), backgroundColor: "#f59e0b" }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: "#e2e8f0" } } }, scales: { x: { stacked: true, ticks: { color: "#94a3b8", maxRotation: 45 }, grid: { color: "#1e293b" } }, y: { stacked: true, ticks: { color: "#94a3b8" }, grid: { color: "#334155" } } } }
+      });
+
+      upsertChart("rate", "rateChart", {
+        type: "bar",
+        data: {
+          labels,
+          datasets: [{ label: "Lượt / giờ", data: data.intervals.map(it => it.ratePerHour === null ? 0 : Number(it.ratePerHour.toFixed(2))), backgroundColor: "#38bdf8" }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: "#e2e8f0" } } }, scales: { x: { ticks: { color: "#94a3b8", maxRotation: 45 }, grid: { color: "#1e293b" } }, y: { ticks: { color: "#94a3b8" }, grid: { color: "#334155" } } } }
+      });
+
+      upsertChart("tag", "tagChart", {
+        type: "bar",
+        data: {
+          labels: data.latestByTag.map(t => t.tag),
+          datasets: [
+            { label: "NhacNAS.apk", data: data.latestByTag.map(t => t.apk), backgroundColor: "#22c55e" },
+            { label: "update.json", data: data.latestByTag.map(t => t.json), backgroundColor: "#f59e0b" }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: "#e2e8f0" } } }, scales: { x: { stacked: true, ticks: { color: "#94a3b8" }, grid: { color: "#1e293b" } }, y: { stacked: true, ticks: { color: "#94a3b8" }, grid: { color: "#334155" } } } }
+      });
+    }
+
+    function renderTable(data) {
+      const peakMs = data.peakDeltaInterval ? data.peakDeltaInterval.ms : null;
+      document.getElementById("intervalTableBody").innerHTML = data.intervals.map(it => {
+        const isPeak = peakMs !== null && it.ms === peakMs && !(state.excludeFirstSnap && it.isFirst);
+        const tagsHtml = it.activeTags.length ? it.activeTags.map(t => `<span class="badge">${t}</span>`).join(" ") : `<span class="subtitle">Không đổi</span>`;
+        return `
+          <tr class="${isPeak ? "peak-row" : ""}">
+            <td>${it.idx}</td>
+            <td>${formatTime(it.ms, state.tz)}</td>
+            <td class="num">${it.dtHours === null ? "—" : it.dtHours.toFixed(2)}</td>
+            <td class="num">${it.cumApk.toLocaleString("vi-VN")}</td>
+            <td class="num">${it.cumJson.toLocaleString("vi-VN")}</td>
+            <td class="num"><strong>${it.cumTotal.toLocaleString("vi-VN")}</strong></td>
+            <td class="num">+${it.deltaApk.toLocaleString("vi-VN")}</td>
+            <td class="num">+${it.deltaJson.toLocaleString("vi-VN")}</td>
+            <td class="num"><strong>+${it.deltaTotal.toLocaleString("vi-VN")}</strong></td>
+            <td class="num">${it.ratePerHour === null ? "—" : it.ratePerHour.toFixed(2)}</td>
+            <td>${tagsHtml}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function renderAll() {
+      const data = computeAnalytics();
+      const firstStr = data.timestamps.length ? formatTime(data.timestamps[0], state.tz) : "—";
+      const lastStr = data.timestamps.length ? formatTime(data.timestamps[data.timestamps.length - 1], state.tz) : "—";
+      document.getElementById("datasetInfo").textContent =
+        `Nguồn: ${state.sourceName} · ${data.filtered.length} dòng · ${data.timestamps.length} mốc (${firstStr} → ${lastStr})`;
+      renderKpis(data);
+      renderCharts(data);
+      renderTable(data);
+    }
+
+    function loadCsvText(csvText, sourceLabel, clearError = true) {
+      if (clearError) document.getElementById("errorMsg").textContent = "";
+      const rows = parseCsv(csvText);
+      state.rows = rows;
+      state.sourceName = sourceLabel;
+      document.getElementById("csvPaste").value = csvText;
+      populateTagDropdown(rows);
+      renderAll();
+    }
+
+    async function fetchMonthWithFallback() {
+      const errEl = document.getElementById("errorMsg");
+      const okEl = document.getElementById("statusMsg");
+      errEl.textContent = "";
+
+      const baseRawUrl = toRawGithubUrl(document.getElementById("rawUrlInput").value);
+      const startYm = /^\d{4}-\d{2}$/.test(document.getElementById("monthInput").value.trim())
+        ? document.getElementById("monthInput").value.trim()
+        : getCurrentYearMonth(state.tz);
+
+      const allowFallback = document.getElementById("autoFallbackMonth").checked;
+      const maxSteps = allowFallback ? 12 : 1;
+      const triedMonths = [];
+
+      for (let step = 0; step < maxSteps; step++) {
+        const candidateYm = shiftYearMonth(startYm, -step);
+        triedMonths.push(candidateYm);
+        const candidateUrl = applyMonthToRawUrl(baseRawUrl, candidateYm);
+        const cacheBustUrl = `${candidateUrl}${candidateUrl.includes("?") ? "&" : "?"}t=${Date.now()}`;
+
+        try {
+          const resp = await fetch(cacheBustUrl, { cache: "no-store" });
+          if (resp.status === 404 && allowFallback) {
+            continue;
+          }
+          if (!resp.ok) {
+            throw new Error(`HTTP ${resp.status} (${candidateYm})`);
+          }
+          const text = await resp.text();
+          const rows = parseCsv(text);
+          document.getElementById("rawUrlInput").value = candidateUrl;
+          document.getElementById("monthInput").value = candidateYm;
+          state.rows = rows;
+          state.sourceName = `GitHub Raw (downloads-${candidateYm}.csv)`;
+          document.getElementById("csvPaste").value = text;
+          populateTagDropdown(rows);
+          renderAll();
+
+          const fallbackNote = candidateYm !== startYm
+            ? ` (chưa có ${startYm}, tự lùi về ${candidateYm})`
+            : "";
+          okEl.textContent = `Đã tải downloads-${candidateYm}.csv${fallbackNote} lúc ${new Date().toLocaleTimeString("vi-VN")}.`;
+          return;
+        } catch (err) {
+          if (!allowFallback || step === maxSteps - 1) {
+            errEl.textContent = `Không tải được file CSV từ GitHub (${triedMonths.join(" → ")}: ${err.message}). Đang hiển thị dữ liệu dự phòng.`;
+            if (!state.rows.length) {
+              loadCsvText(FALLBACK_CSV, "Fallback downloads-2026-12.csv", false);
+            }
+            return;
+          }
+        }
+      }
+
+      errEl.textContent = `Không tìm thấy file CSV nào trong chuỗi tháng: ${triedMonths.join(" → ")}. Đang dùng dữ liệu dự phòng.`;
+      if (!state.rows.length) {
+        loadCsvText(FALLBACK_CSV, "Fallback downloads-2026-12.csv", false);
+      }
+    }
+
+    function initCurrentMonthScan() {
+      const curYm = getCurrentYearMonth(state.tz);
+      document.getElementById("monthInput").value = curYm;
+      const updatedUrl = applyMonthToRawUrl(toRawGithubUrl(document.getElementById("rawUrlInput").value), curYm);
+      document.getElementById("rawUrlInput").value = updatedUrl;
+      fetchMonthWithFallback();
+    }
+
+    document.getElementById("scanCurrentMonthBtn").addEventListener("click", initCurrentMonthScan);
+    document.getElementById("fetchNowBtn").addEventListener("click", fetchMonthWithFallback);
+    document.getElementById("monthInput").addEventListener("change", fetchMonthWithFallback);
+    document.getElementById("rawUrlInput").addEventListener("change", fetchMonthWithFallback);
+    document.getElementById("autoFallbackMonth").addEventListener("change", fetchMonthWithFallback);
+
+    document.getElementById("applyPasteBtn").addEventListener("click", () => {
+      try {
+        loadCsvText(document.getElementById("csvPaste").value, "CSV dán thủ công");
+        document.getElementById("statusMsg").textContent = "Đã nạp CSV thủ công.";
+      } catch (err) {
+        document.getElementById("errorMsg").textContent = err.message;
+      }
+    });
+
+    document.getElementById("fileInput").addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          loadCsvText(String(reader.result || ""), file.name);
+          document.getElementById("statusMsg").textContent = `Đã đọc file ${file.name}.`;
+        } catch (err) {
+          document.getElementById("errorMsg").textContent = err.message;
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    document.getElementById("tagFilter").addEventListener("change", (e) => { state.selectedTag = e.target.value; renderAll(); });
+    document.getElementById("tzSelect").addEventListener("change", (e) => { state.tz = e.target.value; renderAll(); });
+    document.getElementById("excludeFirstSnap").addEventListener("change", (e) => { state.excludeFirstSnap = e.target.checked; renderAll(); });
+
+    setInterval(() => {
+      if (document.getElementById("autoRefreshCheck").checked) fetchMonthWithFallback();
+    }, 5 * 60 * 1000);
+
+    initCurrentMonthScan();
+  </script>
+</body>
+</html>
