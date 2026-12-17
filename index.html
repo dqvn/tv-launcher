@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NhacNAS Download Telemetry Dashboard (Auto Month Fallback)</title>
+  <title>NhacNAS Download Telemetry Dashboard</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <style>
     :root {
@@ -246,8 +246,12 @@
         </div>
         <div class="controls-row">
           <label class="checkbox-label">
+            <input type="checkbox" id="includeUpdateJsonCheck" />
+            Bao gồm update.json
+          </label>
+          <label class="checkbox-label">
             <input type="checkbox" id="autoFallbackMonth" checked />
-            Không có file tháng này → tự quét tháng cũ hơn
+            Chưa có file tháng này → tự quét tháng cũ hơn
           </label>
           <label class="checkbox-label">
             <input type="checkbox" id="autoRefreshCheck" checked />
@@ -305,10 +309,10 @@
               <th>Mốc thời gian</th>
               <th class="num">Khoảng cách (h)</th>
               <th class="num">APK cộng dồn</th>
-              <th class="num">JSON cộng dồn</th>
+              <th class="num json-col">JSON cộng dồn</th>
               <th class="num">Tổng cộng dồn</th>
               <th class="num">Delta APK</th>
-              <th class="num">Delta JSON</th>
+              <th class="num json-col">Delta JSON</th>
               <th class="num">Delta Tổng</th>
               <th class="num">Tốc độ (lượt/h)</th>
               <th>Tag biến động</th>
@@ -371,7 +375,8 @@
       sourceName: "downloads-2026-12.csv",
       selectedTag: "ALL",
       tz: "Asia/Ho_Chi_Minh",
-      excludeFirstSnap: false
+      excludeFirstSnap: false,
+      includeUpdateJson: false
     };
 
     const charts = {};
@@ -468,7 +473,11 @@
     }
 
     function computeAnalytics() {
-      const filtered = state.selectedTag === "ALL" ? state.rows : state.rows.filter(r => r.tag === state.selectedTag);
+      const filtered = state.rows.filter(r => {
+        const tagMatch = state.selectedTag === "ALL" || r.tag === state.selectedTag;
+        const assetMatch = state.includeUpdateJson || r.asset !== "update.json";
+        return tagMatch && assetMatch;
+      });
       const timestamps = Array.from(new Set(filtered.map(r => r.ms))).sort((a, b) => a - b);
       const pairs = Array.from(new Set(filtered.map(r => `${r.tag}|||${r.asset}`))).map(k => {
         const [tag, asset] = k.split("|||");
@@ -548,16 +557,18 @@
 
     function renderKpis(data) {
       const modeLabel = state.excludeFirstSnap ? "(đã tách mốc đầu)" : "(tính cả mốc đầu)";
+      const jsonSubTotal = state.includeUpdateJson ? ` · JSON: ${data.lastSnap.cumJson.toLocaleString("vi-VN")}` : "";
+      const jsonSubDelta = state.includeUpdateJson ? ` · JSON: +${data.sumDeltaJson.toLocaleString("vi-VN")}` : "";
       document.getElementById("kpiGrid").innerHTML = `
         <div class="kpi">
           <div class="title">Tổng cộng dồn mới nhất</div>
           <div class="val">${data.lastSnap.cumTotal.toLocaleString("vi-VN")}</div>
-          <div class="sub">APK: ${data.lastSnap.cumApk.toLocaleString("vi-VN")} · JSON: ${data.lastSnap.cumJson.toLocaleString("vi-VN")}</div>
+          <div class="sub">APK: ${data.lastSnap.cumApk.toLocaleString("vi-VN")}${jsonSubTotal}</div>
         </div>
         <div class="kpi">
           <div class="title">Mức tăng ròng ${modeLabel}</div>
           <div class="val">+${data.sumDeltaTotal.toLocaleString("vi-VN")}</div>
-          <div class="sub">APK: +${data.sumDeltaApk.toLocaleString("vi-VN")} · JSON: +${data.sumDeltaJson.toLocaleString("vi-VN")}</div>
+          <div class="sub">APK: +${data.sumDeltaApk.toLocaleString("vi-VN")}${jsonSubDelta}</div>
         </div>
         <div class="kpi">
           <div class="title">Chặng tăng nhiều nhất</div>
@@ -584,28 +595,29 @@
 
     function renderCharts(data) {
       const labels = data.intervals.map(it => formatShortLabel(it.ms, state.tz));
+
+      const cumDatasets = [
+        { label: "NhacNAS.apk", data: data.intervals.map(it => it.cumApk), borderColor: "#22c55e", tension: 0.25 }
+      ];
+      if (state.includeUpdateJson) {
+        cumDatasets.unshift({ label: "Tổng cộng dồn", data: data.intervals.map(it => it.cumTotal), borderColor: "#38bdf8", tension: 0.25 });
+        cumDatasets.push({ label: "update.json", data: data.intervals.map(it => it.cumJson), borderColor: "#f59e0b", tension: 0.25 });
+      }
       upsertChart("cum", "cumChart", {
         type: "line",
-        data: {
-          labels,
-          datasets: [
-            { label: "Tổng cộng dồn", data: data.intervals.map(it => it.cumTotal), borderColor: "#38bdf8", tension: 0.25 },
-            { label: "NhacNAS.apk", data: data.intervals.map(it => it.cumApk), borderColor: "#22c55e", tension: 0.25 },
-            { label: "update.json", data: data.intervals.map(it => it.cumJson), borderColor: "#f59e0b", tension: 0.25 }
-          ]
-        },
+        data: { labels, datasets: cumDatasets },
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: "#e2e8f0" } } }, scales: { x: { ticks: { color: "#94a3b8", maxRotation: 45 }, grid: { color: "#1e293b" } }, y: { ticks: { color: "#94a3b8" }, grid: { color: "#334155" } } } }
       });
 
+      const deltaDatasets = [
+        { label: "Delta APK", data: data.intervals.map(it => (state.excludeFirstSnap && it.isFirst) ? 0 : it.deltaApk), backgroundColor: "#22c55e" }
+      ];
+      if (state.includeUpdateJson) {
+        deltaDatasets.push({ label: "Delta update.json", data: data.intervals.map(it => (state.excludeFirstSnap && it.isFirst) ? 0 : it.deltaJson), backgroundColor: "#f59e0b" });
+      }
       upsertChart("delta", "deltaChart", {
         type: "bar",
-        data: {
-          labels,
-          datasets: [
-            { label: "Delta APK", data: data.intervals.map(it => (state.excludeFirstSnap && it.isFirst) ? 0 : it.deltaApk), backgroundColor: "#22c55e" },
-            { label: "Delta update.json", data: data.intervals.map(it => (state.excludeFirstSnap && it.isFirst) ? 0 : it.deltaJson), backgroundColor: "#f59e0b" }
-          ]
-        },
+        data: { labels, datasets: deltaDatasets },
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: "#e2e8f0" } } }, scales: { x: { stacked: true, ticks: { color: "#94a3b8", maxRotation: 45 }, grid: { color: "#1e293b" } }, y: { stacked: true, ticks: { color: "#94a3b8" }, grid: { color: "#334155" } } } }
       });
 
@@ -618,34 +630,40 @@
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: "#e2e8f0" } } }, scales: { x: { ticks: { color: "#94a3b8", maxRotation: 45 }, grid: { color: "#1e293b" } }, y: { ticks: { color: "#94a3b8" }, grid: { color: "#334155" } } } }
       });
 
+      const tagDatasets = [
+        { label: "NhacNAS.apk", data: data.latestByTag.map(t => t.apk), backgroundColor: "#22c55e" }
+      ];
+      if (state.includeUpdateJson) {
+        tagDatasets.push({ label: "update.json", data: data.latestByTag.map(t => t.json), backgroundColor: "#f59e0b" });
+      }
       upsertChart("tag", "tagChart", {
         type: "bar",
-        data: {
-          labels: data.latestByTag.map(t => t.tag),
-          datasets: [
-            { label: "NhacNAS.apk", data: data.latestByTag.map(t => t.apk), backgroundColor: "#22c55e" },
-            { label: "update.json", data: data.latestByTag.map(t => t.json), backgroundColor: "#f59e0b" }
-          ]
-        },
+        data: { labels: data.latestByTag.map(t => t.tag), datasets: tagDatasets },
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: "#e2e8f0" } } }, scales: { x: { stacked: true, ticks: { color: "#94a3b8" }, grid: { color: "#1e293b" } }, y: { stacked: true, ticks: { color: "#94a3b8" }, grid: { color: "#334155" } } } }
       });
     }
 
     function renderTable(data) {
       const peakMs = data.peakDeltaInterval ? data.peakDeltaInterval.ms : null;
+      const showJson = state.includeUpdateJson;
+      document.querySelectorAll("th.json-col").forEach(th => {
+        th.style.display = showJson ? "" : "none";
+      });
       document.getElementById("intervalTableBody").innerHTML = data.intervals.map(it => {
         const isPeak = peakMs !== null && it.ms === peakMs && !(state.excludeFirstSnap && it.isFirst);
         const tagsHtml = it.activeTags.length ? it.activeTags.map(t => `<span class="badge">${t}</span>`).join(" ") : `<span class="subtitle">Không đổi</span>`;
+        const jsonCumCell = showJson ? `<td class="num json-col">${it.cumJson.toLocaleString("vi-VN")}</td>` : "";
+        const jsonDeltaCell = showJson ? `<td class="num json-col">+${it.deltaJson.toLocaleString("vi-VN")}</td>` : "";
         return `
           <tr class="${isPeak ? "peak-row" : ""}">
             <td>${it.idx}</td>
             <td>${formatTime(it.ms, state.tz)}</td>
             <td class="num">${it.dtHours === null ? "—" : it.dtHours.toFixed(2)}</td>
             <td class="num">${it.cumApk.toLocaleString("vi-VN")}</td>
-            <td class="num">${it.cumJson.toLocaleString("vi-VN")}</td>
+            ${jsonCumCell}
             <td class="num"><strong>${it.cumTotal.toLocaleString("vi-VN")}</strong></td>
             <td class="num">+${it.deltaApk.toLocaleString("vi-VN")}</td>
-            <td class="num">+${it.deltaJson.toLocaleString("vi-VN")}</td>
+            ${jsonDeltaCell}
             <td class="num"><strong>+${it.deltaTotal.toLocaleString("vi-VN")}</strong></td>
             <td class="num">${it.ratePerHour === null ? "—" : it.ratePerHour.toFixed(2)}</td>
             <td>${tagsHtml}</td>
@@ -656,10 +674,11 @@
 
     function renderAll() {
       const data = computeAnalytics();
+      const assetNote = state.includeUpdateJson ? "APK + update.json" : "chỉ NhacNAS.apk";
       const firstStr = data.timestamps.length ? formatTime(data.timestamps[0], state.tz) : "—";
       const lastStr = data.timestamps.length ? formatTime(data.timestamps[data.timestamps.length - 1], state.tz) : "—";
       document.getElementById("datasetInfo").textContent =
-        `Nguồn: ${state.sourceName} · ${data.filtered.length} dòng · ${data.timestamps.length} mốc (${firstStr} → ${lastStr})`;
+        `Nguồn: ${state.sourceName} · Đang xem: ${assetNote} · ${data.filtered.length} dòng · ${data.timestamps.length} mốc (${firstStr} → ${lastStr})`;
       renderKpis(data);
       renderCharts(data);
       renderTable(data);
@@ -748,6 +767,11 @@
     document.getElementById("monthInput").addEventListener("change", fetchMonthWithFallback);
     document.getElementById("rawUrlInput").addEventListener("change", fetchMonthWithFallback);
     document.getElementById("autoFallbackMonth").addEventListener("change", fetchMonthWithFallback);
+
+    document.getElementById("includeUpdateJsonCheck").addEventListener("change", (e) => {
+      state.includeUpdateJson = e.target.checked;
+      renderAll();
+    });
 
     document.getElementById("applyPasteBtn").addEventListener("click", () => {
       try {
