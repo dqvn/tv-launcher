@@ -368,6 +368,7 @@
 
     const state = {
       rows: [],
+      base: null,   // mốc cuối của tháng trước: { ms, rows }
       sourceName: "downloads-2026-12.csv",
       selectedTag: "ALL",
       tz: "Asia/Ho_Chi_Minh",
@@ -467,6 +468,30 @@
       sel.value = state.selectedTag;
     }
 
+    // Số cuối cùng của mỗi file trong tháng trước, để mốc đầu tháng chỉ tính phần thật sự tăng.
+    function makeBase(rows) {
+      const last = new Map();
+      let ms = 0;
+      for (const r of rows) {
+        last.set(`${r.tag}|||${r.asset}`, r);
+        ms = Math.max(ms, r.ms);
+      }
+      return { ms, rows: Array.from(last.values()) };
+    }
+
+    async function fetchBase(candidateUrl, ym) {
+      const prevUrl = applyMonthToRawUrl(candidateUrl, shiftYearMonth(ym, -1));
+      if (prevUrl === candidateUrl) return { base: null };
+      try {
+        const resp = await fetch(`${prevUrl}${prevUrl.includes("?") ? "&" : "?"}t=${Date.now()}`, { cache: "no-store" });
+        if (resp.status === 404) return { base: null };
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        return { base: makeBase(parseCsv(await resp.text())) };
+      } catch (err) {
+        return { base: null, failed: true };
+      }
+    }
+
     function computeAnalytics() {
       const filtered = state.selectedTag === "ALL" ? state.rows : state.rows.filter(r => r.tag === state.selectedTag);
       const timestamps = Array.from(new Set(filtered.map(r => r.ms))).sort((a, b) => a - b);
@@ -476,6 +501,14 @@
       });
       const obsMap = new Map(filtered.map(r => [`${r.tag}|||${r.asset}|||${r.ms}`, r.downloads]));
       const lastValByPair = new Map();
+      const pairKeys = new Set(pairs.map(p => `${p.tag}|||${p.asset}`));
+      if (state.base) {
+        for (const b of state.base.rows) {
+          const k = `${b.tag}|||${b.asset}`;
+          if (pairKeys.has(k)) lastValByPair.set(k, b.downloads);
+        }
+      }
+      const baseMs = state.base ? state.base.ms : null;
       const intervals = [];
 
       timestamps.forEach((ms, idx) => {
@@ -503,12 +536,13 @@
           else if (asset === "update.json") cumJson += cur;
         }
 
-        const dtHours = idx === 0 ? null : (ms - timestamps[idx - 1]) / 3600000;
+        const prevMs = idx === 0 ? baseMs : timestamps[idx - 1];
+        const dtHours = prevMs === null ? null : (ms - prevMs) / 3600000;
         const deltaTotal = deltaApk + deltaJson;
         const ratePerHour = (dtHours && dtHours > 0) ? (deltaTotal / dtHours) : null;
 
         intervals.push({
-          idx: idx + 1, ms, isFirst: idx === 0, dtHours,
+          idx: idx + 1, ms, isFirst: idx === 0 && baseMs === null, dtHours,
           cumApk, cumJson, cumTotal: cumApk + cumJson,
           deltaApk, deltaJson, deltaTotal, ratePerHour,
           activeTags: Array.from(activeTags)
@@ -537,7 +571,8 @@
       }
 
       const lastSnap = intervals[intervals.length - 1] || { cumTotal: 0, cumApk: 0, cumJson: 0 };
-      const spanHours = timestamps.length > 1 ? (timestamps[timestamps.length - 1] - timestamps[0]) / 3600000 : 0;
+      const startMs = baseMs === null ? timestamps[0] : baseMs;
+      const spanHours = timestamps.length ? (timestamps[timestamps.length - 1] - startMs) / 3600000 : 0;
       const avgRateAll = spanHours > 0 ? (sumDeltaTotal / spanHours) : 0;
 
       return {
@@ -547,7 +582,7 @@
     }
 
     function renderKpis(data) {
-      const modeLabel = state.excludeFirstSnap ? "(đã tách mốc đầu)" : "(tính cả mốc đầu)";
+      const modeLabel = state.base ? "(so với cuối tháng trước)" : state.excludeFirstSnap ? "(đã tách mốc đầu)" : "(tính cả mốc đầu)";
       document.getElementById("kpiGrid").innerHTML = `
         <div class="kpi">
           <div class="title">Tổng cộng dồn mới nhất</div>
@@ -669,6 +704,7 @@
       if (clearError) document.getElementById("errorMsg").textContent = "";
       const rows = parseCsv(csvText);
       state.rows = rows;
+      state.base = null;
       state.sourceName = sourceLabel;
       document.getElementById("csvPaste").value = csvText;
       populateTagDropdown(rows);
@@ -705,9 +741,11 @@
           }
           const text = await resp.text();
           const rows = parseCsv(text);
+          const prev = await fetchBase(candidateUrl, candidateYm);
           document.getElementById("rawUrlInput").value = candidateUrl;
           document.getElementById("monthInput").value = candidateYm;
           state.rows = rows;
+          state.base = prev.base;
           state.sourceName = `GitHub Raw (downloads-${candidateYm}.csv)`;
           document.getElementById("csvPaste").value = text;
           populateTagDropdown(rows);
@@ -716,7 +754,8 @@
           const fallbackNote = candidateYm !== startYm
             ? ` (chưa có ${startYm}, tự lùi về ${candidateYm})`
             : "";
-          okEl.textContent = `Đã tải downloads-${candidateYm}.csv${fallbackNote} lúc ${new Date().toLocaleTimeString("vi-VN")}.`;
+          okEl.textContent = `Đã tải downloads-${candidateYm}.csv${fallbackNote} lúc ${new Date().toLocaleTimeString("vi-VN")}.`
+            + (prev.failed ? " Không đọc được file tháng trước nên mốc đầu tháng tính cả số cũ." : "");
           return;
         } catch (err) {
           if (!allowFallback || step === maxSteps - 1) {
