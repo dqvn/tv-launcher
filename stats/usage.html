@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; connect-src https://nhacnas.itho.workers.dev https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; img-src 'self' data:; base-uri 'none'; form-action 'none'" />
+  <title>NhacNAS · Người dùng</title>
+  <link rel="stylesheet" href="usage.css" />
+  <script src="usage.js" defer></script>
+  <script src="https://accounts.google.com/gsi/client" async></script>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>NhacNAS · Người dùng</h1>
+        <div class="sub" id="info">Cần đăng nhập để xem.</div>
+      </div>
+      <nav>
+        <a class="btn" href="../">Lượt tải</a>
+        <button id="reload" type="button" hidden>Tải lại</button>
+        <button id="out" type="button" hidden>Đăng xuất</button>
+      </nav>
+    </header>
+    <section id="login" class="card login">
+      <h2>Đăng nhập bằng Google</h2>
+      <p class="sub">Chỉ tài khoản của chủ app xem được.</p>
+      <div id="gbtn"></div>
+      <p id="msg" class="error" role="alert"></p>
+    </section>
+    <main id="main" hidden></main>
+  </div>
+</body>
+</html>
